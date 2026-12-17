@@ -1,0 +1,14 @@
+{
+  "provider_preset": "OpenAI 兼容 (自定义)",
+  "api_protocol": "openai",
+  "base_url": "https://api.openai.com/v1",
+  "api_key": "",
+  "model": "gpt-4o-mini",
+  "temperature": 0.2,
+  "timeout": 90,
+  "default_deck": "English",
+  "default_tags": "口语",
+  "default_mode": "auto",
+  "skip_duplicates": true,
+  "system_prompt": ""
+}
