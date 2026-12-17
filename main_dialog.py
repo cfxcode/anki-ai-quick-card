@@ -204,9 +204,12 @@ class MainCardDialog(QDialog):
 
         # Top control bar
         top_bar = QHBoxLayout()
-        top_bar.addWidget(QLabel("牌组："))
+        top_bar.addWidget(QLabel("默认牌组："))
         self.deck_combo = QComboBox()
         self.deck_combo.setMinimumWidth(160)
+        self.deck_combo.setToolTip(
+            "单张卡片未单独指定牌组时默认写入此处；若卡片已指定子牌组（如 English::Grammar），将优先写入并自动创建。"
+        )
         self._populate_decks()
         top_bar.addWidget(self.deck_combo)
 
@@ -214,7 +217,8 @@ class MainCardDialog(QDialog):
         top_bar.addWidget(QLabel("附加标签："))
         self.tags_edit = QLineEdit()
         self.tags_edit.setPlaceholderText("空格分隔，如：口语")
-        self.tags_edit.setMaximumWidth(180)
+        self.tags_edit.setMinimumWidth(130)
+        self.tags_edit.setMaximumWidth(240)
         top_bar.addWidget(self.tags_edit)
 
         top_bar.addSpacing(8)
@@ -349,23 +353,23 @@ class MainCardDialog(QDialog):
         self.card_type_combo = QComboBox()
         self.card_type_combo.addItem("Basic (基础模板)", "Basic")
         self.card_type_combo.addItem("Cloze (填空模板)", "Cloze")
+        self.card_type_combo.setMinimumWidth(150)
         self.card_type_combo.currentIndexChanged.connect(self._on_editor_changed)
 
         self.card_deck_edit = QLineEdit()
-        self.card_deck_edit.setPlaceholderText("留空使用上方牌组")
+        self.card_deck_edit.setPlaceholderText("留空用上方默认牌组（支持子牌组如 English::Grammar）")
         self.card_deck_edit.textEdited.connect(self._on_editor_changed)
 
-        self.card_tags_edit = QLineEdit()
-        self.card_tags_edit.setPlaceholderText("空格分隔")
-        self.card_tags_edit.textEdited.connect(self._on_editor_changed)
-
-        meta_row.addWidget(QLabel("模板："))
         meta_row.addWidget(self.card_type_combo)
+        meta_row.addSpacing(10)
         meta_row.addWidget(QLabel("牌组："))
-        meta_row.addWidget(self.card_deck_edit)
-        meta_row.addWidget(QLabel("标签："))
-        meta_row.addWidget(self.card_tags_edit)
-        right_layout.addRow(meta_row)
+        meta_row.addWidget(self.card_deck_edit, 1)
+        right_layout.addRow("模板：", meta_row)
+
+        self.card_tags_edit = QLineEdit()
+        self.card_tags_edit.setPlaceholderText("空格分隔多个标签，例如：口语 时间表达 易错")
+        self.card_tags_edit.textEdited.connect(self._on_editor_changed)
+        right_layout.addRow("标签：", self.card_tags_edit)
 
         self.front_label = QLabel("正面 (Front)：")
         self.front_edit = QPlainTextEdit()

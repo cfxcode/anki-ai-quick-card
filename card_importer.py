@@ -127,7 +127,9 @@ def import_cards_to_collection(
                 summary.skipped += 1
                 continue
 
-        deck_name = (override_deck or draft.deck or default_deck or "Default").strip()
+        # Per-card deck (parsed from text or edited by user) takes precedence;
+        # fall back to override_deck / default_deck when blank.
+        deck_name = (draft.deck or override_deck or default_deck or "Default").strip()
         did = col.decks.id(deck_name)
 
         try:

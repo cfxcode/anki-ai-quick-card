@@ -1,8 +1,8 @@
 {
   "name": "AI Quick Card (AI 智能制卡)",
   "package": "ai_quick_card",
-  "version": "1.1.0",
-  "human_version": "1.1.0",
+  "version": "1.2.0",
+  "human_version": "1.2.0",
   "min_point_version": 231000,
   "conflicts": []
 }
