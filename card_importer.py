@@ -8,12 +8,36 @@ from typing import Any
 
 from .llm_client import CardDraft, ImageAttachment
 
+# Match valid Anki cloze deletions such as {{c1::answer}} or {{c2::answer::hint}}
+CLOZE_SYNTAX_RE = re.compile(r"\{\{c[1-9]\d*::.+?\}\}", re.DOTALL)
+# Split tags by whitespace (including full-width spaces), commas, Chinese enumeration comma, semicolons
+TAG_SPLIT_RE = re.compile(r"[\s,，、;；]+")
+
 
 @dataclass
 class ImportSummary:
     added: int = 0
     skipped: int = 0
     errors: list[str] = field(default_factory=list)
+    added_indices: list[int] = field(default_factory=list)
+
+
+def split_and_clean_tags(raw: str | list[Any] | None) -> list[str]:
+    """Split, sanitize, and deduplicate tag strings while preserving order."""
+    if not raw:
+        return []
+    sources = [raw] if isinstance(raw, str) else list(raw)
+    cleaned: list[str] = []
+    for item in sources:
+        for piece in TAG_SPLIT_RE.split(str(item or "").strip()):
+            tag = piece.strip()
+            if tag and tag not in cleaned:
+                cleaned.append(tag)
+    return cleaned
+
+
+def has_valid_cloze(text: str) -> bool:
+    return bool(CLOZE_SYNTAX_RE.search(text or ""))
 
 
 def text_to_anki_html(text: str) -> str:
@@ -86,7 +110,7 @@ def import_cards_to_collection(
     attach_images: list[ImageAttachment] | None = None,
 ) -> ImportSummary:
     summary = ImportSummary()
-    extra = [t.strip() for t in (extra_tags or []) if t.strip()]
+    extra = split_and_clean_tags(extra_tags)
     dup_cache: dict[int, set[str]] = {}
 
     media_html = ""
@@ -95,7 +119,8 @@ def import_cards_to_collection(
         if saved:
             media_html = "<br>" + "<br>".join(f'<img src="{html.escape(fn)}">' for fn in saved)
 
-    for idx, draft in enumerate(drafts, 1):
+    for idx0, draft in enumerate(drafts):
+        idx = idx0 + 1
         if not draft.selected:
             continue
 
@@ -109,6 +134,13 @@ def import_cards_to_collection(
             nt = resolve_notetype(col, draft.notetype)
         except Exception as exc:
             summary.errors.append(f"第 {idx} 张卡片模板匹配失败：{exc}")
+            continue
+
+        is_cloze = int(nt.get("type", 0)) == 1 or draft.notetype.strip().lower() == "cloze"
+        if is_cloze and not has_valid_cloze(front_plain):
+            summary.errors.append(
+                f"第 {idx} 张卡片模板为 Cloze，但「文字」中缺少有效的填空标记（如 {{{{c1::答案}}}}），已拦截未写入。"
+            )
             continue
 
         ntid = int(nt["id"])
@@ -136,19 +168,14 @@ def import_cards_to_collection(
             note = col.new_note(nt)
             note[flds[0]["name"]] = front_html
             note[flds[1]["name"]] = back_html
-
-            merged_tags: list[str] = []
-            for t in list(draft.tags) + extra:
-                clean_t = re.sub(r"\s+", "_", t.strip())
-                if clean_t and clean_t not in merged_tags:
-                    merged_tags.append(clean_t)
-            note.tags = merged_tags
+            note.tags = split_and_clean_tags(list(draft.tags) + extra)
 
             col.add_note(note, did)
             if skip_duplicates and ntid in dup_cache:
                 dup_cache[ntid].add(front_html)
                 dup_cache[ntid].add(front_plain)
             summary.added += 1
+            summary.added_indices.append(idx0)
         except Exception as exc:
             summary.errors.append(f"第 {idx} 张卡片添加失败：{exc}")
 

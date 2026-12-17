@@ -36,6 +36,24 @@ class LLMError(RuntimeError):
     pass
 
 
+_TAG_SPLIT_RE = re.compile(r"[\s,，、;；]+")
+_VISION_HINT_RE = re.compile(r"(vision|[-_]vl\b|omni|multimodal|gpt-4o|gpt-4\.1|gpt-5|gemini|claude-3|claude-4|claude-sonnet|claude-opus|claude-haiku|glm-4v|step-1v|yi-vision)", re.IGNORECASE)
+_TEXT_ONLY_MODEL_RE = re.compile(
+    r"(deepseek-(chat|flash|reasoner|coder|v\d|r\d)|gpt-3\.5|o1-mini|o3-mini|"
+    r"qwen-(plus|turbo|max|long)|qwq|qwen2\.5|qwen3|moonshot-v1|doubao-lite|doubao-pro)",
+    re.IGNORECASE,
+)
+
+
+def is_known_text_only_model(model: str) -> bool:
+    name = (model or "").strip()
+    if not name:
+        return False
+    if _VISION_HINT_RE.search(name):
+        return False
+    return bool(_TEXT_ONLY_MODEL_RE.search(name))
+
+
 def normalize_endpoint(base_url: str, protocol: str) -> str:
     url = (base_url or "").strip().rstrip("/")
     if not url:
@@ -302,10 +320,12 @@ def parse_cards_from_llm_output(raw_text: str) -> list[CardDraft]:
         raw_tags = item.get("tags") or []
         tags: list[str] = []
         if isinstance(raw_tags, str):
-            tags = [t for t in re.split(r"[\s,，]+", raw_tags.strip()) if t]
+            for piece in _TAG_SPLIT_RE.split(raw_tags.strip()):
+                if piece and piece not in tags:
+                    tags.append(piece)
         elif isinstance(raw_tags, list):
             for t in raw_tags:
-                for piece in re.split(r"[\s,，]+", str(t).strip()):
+                for piece in _TAG_SPLIT_RE.split(str(t).strip()):
                     if piece and piece not in tags:
                         tags.append(piece)
 
@@ -320,8 +340,6 @@ def parse_cards_from_llm_output(raw_text: str) -> list[CardDraft]:
             )
         )
 
-    if not drafts:
-        raise LLMError(f"模型未返回任何有效卡片。\n原始返回：\n{raw_text[:600]}")
     return drafts
 
 
@@ -338,6 +356,14 @@ def generate_cards(
     imgs = images or []
     if not text and not imgs:
         raise LLMError("请先输入文字或粘贴/添加至少一张图片。")
+
+    model = str(cfg.get("model") or "").strip()
+    if imgs and is_known_text_only_model(model):
+        raise LLMError(
+            f"当前配置的模型「{model}」为纯文本模型，不支持图片/视觉输入。\n\n"
+            "请先点击右上角「⚙️ 模型设置」切换为支持视觉的多模态模型（如 gemini-2.5-flash、gpt-4o-mini、claude-sonnet、qwen-vl-plus 等），"
+            "或移除图片后仅用文字制卡。"
+        )
 
     sys_prompt = get_effective_system_prompt(cfg)
     mode_hint = _build_mode_instruction(mode, target_deck, extra_tags or [], bool(imgs))

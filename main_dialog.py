@@ -40,9 +40,9 @@ from aqt.qt import (
 )
 from aqt.utils import tooltip
 
-from .card_importer import import_cards_to_collection
+from .card_importer import import_cards_to_collection, split_and_clean_tags
 from .config_store import get_config
-from .llm_client import CardDraft, ImageAttachment, generate_cards
+from .llm_client import CardDraft, ImageAttachment, generate_cards, is_known_text_only_model
 from .settings_dialog import SettingsDialog
 
 AUTO_DECK_SENTINEL = "__AUTO__"
@@ -518,8 +518,7 @@ class MainCardDialog(QDialog):
     # --- LLM generation ---
 
     def _parse_extra_tags(self) -> list[str]:
-        raw = self.tags_edit.text().strip()
-        return [t for t in re.split(r"[\s,，]+", raw) if t]
+        return split_and_clean_tags(self.tags_edit.text())
 
     def _on_generate_clicked(self) -> None:
         if self._worker is not None and self._worker.isRunning():
@@ -546,6 +545,18 @@ class MainCardDialog(QDialog):
             QMessageBox.information(self, "提示", "请先输入文字，或粘贴/添加至少一张图片。")
             return
 
+        if self._images and is_known_text_only_model(model):
+            ans = QMessageBox.question(
+                self,
+                "当前模型不支持图片输入",
+                f"当前配置的模型「{model}」为纯文本模型，无法识别图片。\n\n"
+                "请切换为支持视觉的多模态模型（如 gemini-2.5-flash、gpt-4o-mini、claude-sonnet、qwen-vl-plus 等），"
+                "或移除图片后仅用文字制卡。\n\n现在打开「模型设置」切换模型吗？",
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                self._open_settings()
+            return
+
         deck_data = str(self.deck_combo.currentData() or AUTO_DECK_SENTINEL)
         target_deck = "" if deck_data == AUTO_DECK_SENTINEL else deck_data
         mode = str(self.mode_combo.currentData() or "auto")
@@ -567,9 +578,15 @@ class MainCardDialog(QDialog):
         self.generate_btn.setEnabled(True)
         self._drafts = drafts
         self._rebuild_list()
+        if not drafts:
+            self.status_label.setText("ℹ️ 未识别到可制卡内容。")
+            msg = "未从输入内容中识别到可制卡的有效知识点。"
+            if self._images:
+                msg += "\n\n提示：本次附带了图片，如果图片中有文字内容却未识别出来，请确认所选模型支持视觉/多模态输入。"
+            QMessageBox.information(self, "未生成卡片", msg)
+            return
         self.status_label.setText(f"✅ 成功解析出 {len(drafts)} 张卡片，可在下方逐条核对或直接添加。")
-        if self._drafts:
-            self.card_list.setCurrentRow(0)
+        self.card_list.setCurrentRow(0)
 
     def _on_generate_failed(self, err: str) -> None:
         self.generate_btn.setEnabled(True)
@@ -660,7 +677,7 @@ class MainCardDialog(QDialog):
         d.notetype = str(self.card_type_combo.currentData() or "Basic")
         self._update_field_labels(d.notetype)
         d.deck = self.card_deck_edit.text().strip()
-        d.tags = [t for t in re.split(r"[\s,，]+", self.card_tags_edit.text().strip()) if t]
+        d.tags = split_and_clean_tags(self.card_tags_edit.text())
         d.front = self.front_edit.toPlainText()
         d.back = self.back_edit.toPlainText()
 
@@ -735,6 +752,7 @@ class MainCardDialog(QDialog):
             QMessageBox.information(self, "添加完成", "\n".join(msg_parts))
 
         if summary.added > 0:
-            self._drafts = [d for d in self._drafts if not d.selected]
+            added_set = set(summary.added_indices)
+            self._drafts = [d for i, d in enumerate(self._drafts) if i not in added_set]
             self._rebuild_list()
             self.status_label.setText(f"✅ 已写入 Anki（新增 {summary.added} 张）。")
