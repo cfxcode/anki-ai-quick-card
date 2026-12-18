@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import requests
 
 from .config_store import get_effective_system_prompt
+from .history_log import append_log
 
 
 @dataclass
@@ -372,8 +373,52 @@ def generate_cards(
     else:
         full_user = f"{mode_hint}\n\n---\n请根据附带的图片内容识别并生成 Anki 卡片。"
 
-    raw = _call_chat_llm(cfg, sys_prompt, full_user, images=imgs)
-    return parse_cards_from_llm_output(raw)
+    log_base = {
+        "model": model,
+        "protocol": str(cfg.get("api_protocol") or "openai"),
+        "mode": mode,
+        "target_deck": target_deck,
+        "extra_tags": list(extra_tags or []),
+        "image_count": len(imgs),
+        "image_names": [im.name for im in imgs],
+        "user_text": text,
+    }
+
+    raw = ""
+    try:
+        raw = _call_chat_llm(cfg, sys_prompt, full_user, images=imgs)
+        drafts = parse_cards_from_llm_output(raw)
+    except Exception as exc:
+        append_log(
+            {
+                **log_base,
+                "status": "error",
+                "raw_response": raw,
+                "cards": [],
+                "error": str(exc),
+            }
+        )
+        raise
+
+    append_log(
+        {
+            **log_base,
+            "status": "ok" if drafts else "empty",
+            "raw_response": raw,
+            "cards": [
+                {
+                    "notetype": d.notetype,
+                    "deck": d.deck,
+                    "tags": d.tags,
+                    "front": d.front,
+                    "back": d.back,
+                }
+                for d in drafts
+            ],
+            "error": "",
+        }
+    )
+    return drafts
 
 
 def test_connection(cfg: dict[str, Any]) -> str:

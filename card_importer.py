@@ -9,7 +9,7 @@ from typing import Any
 from .llm_client import CardDraft, ImageAttachment
 
 # Match valid Anki cloze deletions such as {{c1::answer}} or {{c2::answer::hint}}
-CLOZE_SYNTAX_RE = re.compile(r"\{\{c[1-9]\d*::.+?\}\}", re.DOTALL)
+CLOZE_SYNTAX_RE = re.compile(r"\{\{c[1-9]\d*::(.+?)\}\}", re.DOTALL)
 # Split tags by whitespace (including full-width spaces), commas, Chinese enumeration comma, semicolons
 TAG_SPLIT_RE = re.compile(r"[\s,，、;；]+")
 
@@ -38,6 +38,20 @@ def split_and_clean_tags(raw: str | list[Any] | None) -> list[str]:
 
 def has_valid_cloze(text: str) -> bool:
     return bool(CLOZE_SYNTAX_RE.search(text or ""))
+
+
+def has_unhinted_cloze(text: str) -> bool:
+    """Return True if any {{cN::...}} deletion in text lacks a non-empty ::hint."""
+    matches = CLOZE_SYNTAX_RE.findall(text or "")
+    if not matches:
+        return False
+    for body in matches:
+        if "::" not in body:
+            return True
+        _, hint = body.split("::", 1)
+        if not hint.strip():
+            return True
+    return False
 
 
 def text_to_anki_html(text: str) -> str:

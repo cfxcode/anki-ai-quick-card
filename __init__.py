@@ -4,6 +4,7 @@ from aqt import gui_hooks, mw
 from aqt.qt import QAction, QKeySequence
 
 from .config_store import ADDON_PACKAGE
+from .history_log import LogViewerDialog
 from .main_dialog import MainCardDialog
 from .settings_dialog import SettingsDialog
 
@@ -32,6 +33,13 @@ def open_settings_dialog() -> None:
     dlg.exec()
 
 
+def open_logs_dialog() -> None:
+    if mw is None:
+        return
+    dlg = LogViewerDialog(mw)
+    dlg.exec()
+
+
 def _setup_menu() -> None:
     global _menu_added
     if mw is None or _menu_added:
@@ -43,6 +51,10 @@ def _setup_menu() -> None:
     open_action.setShortcut(QKeySequence("Ctrl+Shift+G"))
     open_action.triggered.connect(open_main_dialog)
     mw.form.menuTools.addAction(open_action)
+
+    logs_action = QAction("AI 智能制卡日志...", mw)
+    logs_action.triggered.connect(open_logs_dialog)
+    mw.form.menuTools.addAction(logs_action)
 
     settings_action = QAction("AI 智能制卡设置...", mw)
     settings_action.triggered.connect(open_settings_dialog)

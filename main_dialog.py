@@ -40,8 +40,14 @@ from aqt.qt import (
 )
 from aqt.utils import tooltip
 
-from .card_importer import import_cards_to_collection, split_and_clean_tags
+from .card_importer import (
+    has_unhinted_cloze,
+    has_valid_cloze,
+    import_cards_to_collection,
+    split_and_clean_tags,
+)
 from .config_store import get_config
+from .history_log import LogViewerDialog
 from .llm_client import CardDraft, ImageAttachment, generate_cards, is_known_text_only_model
 from .settings_dialog import SettingsDialog
 
@@ -233,6 +239,11 @@ class MainCardDialog(QDialog):
         self.model_info_label = QLabel("")
         top_bar.addWidget(self.model_info_label)
 
+        self.logs_btn = QPushButton("📋 日志")
+        self.logs_btn.setToolTip("查看本地 AI 生成历史与模型原始输出")
+        self.logs_btn.clicked.connect(self._open_logs)
+        top_bar.addWidget(self.logs_btn)
+
         self.settings_btn = QPushButton("⚙️ 模型设置")
         self.settings_btn.clicked.connect(self._open_settings)
         top_bar.addWidget(self.settings_btn)
@@ -383,6 +394,12 @@ class MainCardDialog(QDialog):
         self.back_edit.textChanged.connect(self._on_editor_changed)
         right_layout.addRow(self.back_label, self.back_edit)
 
+        self.card_warning_label = QLabel("")
+        self.card_warning_label.setWordWrap(True)
+        self.card_warning_label.setStyleSheet("color: #c77700; font-size: 12px;")
+        self.card_warning_label.setVisible(False)
+        right_layout.addRow("", self.card_warning_label)
+
         self._set_editor_enabled(False)
         hsplit.addWidget(right_widget)
         hsplit.setSizes([340, 600])
@@ -459,6 +476,10 @@ class MainCardDialog(QDialog):
         if dlg.exec():
             self._populate_decks()
             self._load_defaults()
+
+    def _open_logs(self) -> None:
+        dlg = LogViewerDialog(self)
+        dlg.exec()
 
     # --- Image attachment handling ---
 
@@ -598,9 +619,15 @@ class MainCardDialog(QDialog):
 
     def _format_list_label(self, idx: int, d: CardDraft) -> str:
         snippet = d.front.replace("\n", " ").strip()
-        if len(snippet) > 42:
-            snippet = snippet[:42] + "…"
-        return f"{idx + 1}. [{d.notetype}] {snippet}"
+        if len(snippet) > 40:
+            snippet = snippet[:40] + "…"
+        badge = d.notetype
+        if d.notetype == "Cloze":
+            if not has_valid_cloze(d.front):
+                badge = "Cloze ⚠️缺填空"
+            elif has_unhinted_cloze(d.front):
+                badge = "Cloze ⚠️无提示"
+        return f"{idx + 1}. [{badge}] {snippet}"
 
     def _rebuild_list(self) -> None:
         self.card_list.blockSignals(True)
@@ -640,7 +667,24 @@ class MainCardDialog(QDialog):
         self.card_tags_edit.clear()
         self.front_edit.clear()
         self.back_edit.clear()
+        self.card_warning_label.setVisible(False)
         self._updating_editor = False
+
+    def _update_card_warning(self, d: CardDraft) -> None:
+        if d.notetype == "Cloze":
+            if not has_valid_cloze(d.front):
+                self.card_warning_label.setText(
+                    "⚠️ 当前模板为 Cloze，但缺少有效填空标记（如 {{c1::答案::中文提示}}），入库时会被拦截。"
+                )
+                self.card_warning_label.setVisible(True)
+                return
+            if has_unhinted_cloze(d.front):
+                self.card_warning_label.setText(
+                    "⚠️ 检测到存在不带中文提示的裸挖空，建议改为 {{c1::答案::中文提示}}，以免复习时猜不出要填什么。"
+                )
+                self.card_warning_label.setVisible(True)
+                return
+        self.card_warning_label.setVisible(False)
 
     def _on_card_selected(self, row: int) -> None:
         self._current_index = row
@@ -658,6 +702,7 @@ class MainCardDialog(QDialog):
         self.card_tags_edit.setText(" ".join(d.tags))
         self.front_edit.setPlainText(d.front)
         self.back_edit.setPlainText(d.back)
+        self._update_card_warning(d)
         self._updating_editor = False
 
     def _update_field_labels(self, notetype: str) -> None:
@@ -680,6 +725,7 @@ class MainCardDialog(QDialog):
         d.tags = split_and_clean_tags(self.card_tags_edit.text())
         d.front = self.front_edit.toPlainText()
         d.back = self.back_edit.toPlainText()
+        self._update_card_warning(d)
 
         item = self.card_list.item(self._current_index)
         if item is not None:

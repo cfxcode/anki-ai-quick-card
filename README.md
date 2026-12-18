@@ -18,7 +18,8 @@
   - 兼容带 `<think>...</think>` 推理标签的模型输出。
 - **预览编辑与安全入库**
   - 后台异步请求模型，不阻塞 Anki 主界面。
-  - 支持逐条勾选、删除、切换 `Basic` / `Cloze` 模板、修改正背面/牌组/标签。
+  - 支持逐条勾选、删除、切换 `Basic` / `Cloze` 模板、修改正背面/牌组/标签；自动标出缺少填空标记（`⚠️缺填空`）或缺少中文提示（`⚠️无提示`）的 Cloze 卡片。
+  - 内置本地生成日志（**`📋 日志`** / **`工具 → AI 智能制卡日志...`**），自动记录最近 100 次输入文本、模型原始输出与解析结果（保存在 `user_files/logs/history.jsonl`，不含 API Key），方便随时排查。
   - 通过 Anki 原生集合接口写入，内置同模板首字段防重，写入后自动刷新界面并触发同步检测。
 
 ## 兼容环境
@@ -67,6 +68,7 @@ git clone https://github.com/cfxcode/anki-ai-quick-card.git \
 ├── __init__.py          # 插件入口与菜单注册
 ├── main_dialog.py       # 图文输入、预览编辑与批量入库主窗口
 ├── settings_dialog.py   # LLM 参数配置与连接测试对话框
+├── history_log.py       # 本地生成日志记录与图形化日志查看器
 ├── llm_client.py        # OpenAI 兼容 / Anthropic 多模态客户端与 JSON 容错解析
 ├── card_importer.py     # Anki 原生入库、媒体写入与防重逻辑
 ├── config_store.py      # 配置读写、服务商预设与默认提示词
